@@ -1,0 +1,45 @@
+name: db79-rest
+on:
+  workflow_dispatch:
+    inputs:
+      ops:
+        description: JSON array of {m,p,b,wait}
+        required: true
+permissions:
+  contents: read
+  pull-requests: write
+jobs:
+  rest:
+    runs-on: ubuntu-latest
+    steps:
+      - name: contents write probe
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          code=$(curl -sS -o probe.json -w '%{http_code}' -X PUT \
+            -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${{ github.repository }}/contents/db79-write-probe.txt" \
+            -d '{"message":"db79 write probe","content":"ZGI3OQo="}')
+          echo "PUT /contents -> $code"; cat probe.json; echo
+      - name: run ops
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          OPS: ${{ inputs.ops }}
+          REPO: ${{ github.repository }}
+        run: |
+          python3 - <<'PY'
+          import json, os, subprocess, time
+          repo = os.environ["REPO"]
+          for op in json.loads(os.environ["OPS"]):
+              if op.get("wait"): time.sleep(int(op["wait"]))
+              path = op["p"].replace("{repo}", repo)
+              url = "https://api.github.com" + path
+              cmd = ["curl","-sS","-w","\nSTATUS %{http_code}","-X",op.get("m","GET"),
+                     "-H","Authorization: Bearer "+os.environ["GH_TOKEN"],
+                     "-H","Accept: application/vnd.github+json", url]
+              if "b" in op: cmd += ["-d", json.dumps(op["b"])]
+              r = subprocess.run(cmd, capture_output=True, text=True)
+              print("=== OP", op.get("m","GET"), path)
+              print(r.stdout[:1200])
+              print("STDERR", r.stderr[:300])
+          PY
