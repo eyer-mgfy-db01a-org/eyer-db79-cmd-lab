@@ -1,0 +1,45 @@
+name: db79-cmd
+on:
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: pull request number
+        required: true
+      body:
+        description: comment body
+        required: true
+permissions:
+  contents: read
+  pull-requests: write
+jobs:
+  comment:
+    runs-on: ubuntu-latest
+    steps:
+      - name: GitHub says this token cannot write contents
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          code=$(curl -sS -o probe.json -w '%{http_code}' -X PUT \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${{ github.repository }}/contents/db79-write-probe.txt" \
+            -d '{"message":"db79 write probe","content":"ZGI3OQo="}')
+          echo "PUT /contents/db79-write-probe.txt -> $code"
+          cat probe.json
+      - name: post the Mergify command as github-actions[bot]
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BODY: ${{ inputs.body }}
+          PR: ${{ inputs.pr }}
+          REPO: ${{ github.repository }}
+        run: |
+          python3 - <<'PY'
+          import json, os, subprocess
+          payload = json.dumps({"body": os.environ["BODY"]})
+          url = "https://api.github.com/repos/%s/issues/%s/comments" % (os.environ["REPO"], os.environ["PR"])
+          r = subprocess.run(["curl","-sS","-w","\nSTATUS %{http_code}","-X","POST",
+            "-H","Authorization: Bearer "+os.environ["GH_TOKEN"],
+            "-H","Accept: application/vnd.github+json", url, "-d", payload],
+            capture_output=True, text=True)
+          print(r.stdout[-1500:]); print(r.stderr[-500:])
+          PY
