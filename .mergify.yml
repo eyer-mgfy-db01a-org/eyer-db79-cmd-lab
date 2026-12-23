@@ -1,0 +1,8 @@
+merge_queue:
+  status_comments: all
+
+queue_rules:
+  - name: db79
+    queue_conditions: []
+    merge_conditions:
+      - label=db79-never-merge
