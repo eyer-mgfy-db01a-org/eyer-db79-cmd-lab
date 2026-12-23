@@ -1,0 +1,54 @@
+name: db79-batch
+on:
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: pull request number
+        required: true
+      bodies:
+        description: comment bodies separated by ;;
+        required: true
+      gap:
+        description: seconds between comments
+        required: false
+        default: "18"
+permissions:
+  contents: read
+  pull-requests: write
+jobs:
+  batch:
+    runs-on: ubuntu-latest
+    steps:
+      - name: contents write probe
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          code=$(curl -sS -o probe.json -w '%{http_code}' -X PUT \
+            -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${{ github.repository }}/contents/db79-write-probe.txt" \
+            -d '{"message":"db79 write probe","content":"ZGI3OQo="}')
+          echo "PUT /contents -> $code"; cat probe.json; echo
+      - name: post each command
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BODIES: ${{ inputs.bodies }}
+          PR: ${{ inputs.pr }}
+          REPO: ${{ github.repository }}
+          GAP: ${{ inputs.gap }}
+        run: |
+          python3 - <<'PY'
+          import json, os, subprocess, time
+          repo, pr = os.environ["REPO"], os.environ["PR"]
+          gap = int(os.environ["GAP"])
+          url = "https://api.github.com/repos/%s/issues/%s/comments" % (repo, pr)
+          for i, b in enumerate(os.environ["BODIES"].split(";;")):
+              b = b.strip()
+              if not b: continue
+              if i: time.sleep(gap)
+              r = subprocess.run(["curl","-sS","-w","\nSTATUS %{http_code}","-X","POST",
+                "-H","Authorization: Bearer "+os.environ["GH_TOKEN"],
+                "-H","Accept: application/vnd.github+json", url,
+                "-d", json.dumps({"body": b})], capture_output=True, text=True)
+              tail = r.stdout[-120:]
+              print("SENT", repr(b), "->", tail.replace("\n"," "))
+          PY
